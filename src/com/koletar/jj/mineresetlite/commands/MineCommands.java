@@ -14,7 +14,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,8 +26,8 @@ public class MineCommands implements org.bukkit.event.Listener {
 
     public MineCommands(MineResetLite plugin) {
         this.plugin = plugin;
-        point1 = new HashMap<java.util.UUID, Location>();
-        point2 = new HashMap<java.util.UUID, Location>();
+        point1 = new java.util.concurrent.ConcurrentHashMap<java.util.UUID, Location>();
+        point2 = new java.util.concurrent.ConcurrentHashMap<java.util.UUID, Location>();
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
 
@@ -38,21 +37,15 @@ public class MineCommands implements org.bukkit.event.Listener {
         point2.remove(event.getPlayer().getUniqueId());
     }
 
-    @Command(aliases = {"list", "l"},
-            description = "command.list.description",
-            help = {"command.list.help.0"},
-            permissions = {"mineresetlite.mine.list"},
-            min = 0, max = 0, onlyPlayers = false)
+    @Command(aliases = { "list", "l" }, description = "command.list.description", help = {
+            "command.list.help.0" }, permissions = { "mineresetlite.mine.list" }, min = 0, max = 0, onlyPlayers = false)
     public void listMines(CommandSender sender, String[] args) {
         sender.sendMessage(phrase("mineList", StringTools.buildList(plugin.mines, "&f", "&7, ")));
     }
 
-    @Command(aliases = {"pos1", "p1"},
-            description = "command.pos1.description",
-            help = {"command.pos1.help.0"},
-            usage = "command.pos1.usage",
-            permissions = {"mineresetlite.mine.create", "mineresetlite.mine.redefine"},
-            min = 0, max = 1, onlyPlayers = true)
+    @Command(aliases = { "pos1", "p1" }, description = "command.pos1.description", help = {
+            "command.pos1.help.0" }, usage = "command.pos1.usage", permissions = { "mineresetlite.mine.create",
+                    "mineresetlite.mine.redefine" }, min = 0, max = 1, onlyPlayers = true)
     public void setPoint1(CommandSender sender, String[] args) throws InvalidCommandArgumentsException {
         Player player = (Player) sender;
         if (args.length == 0) {
@@ -75,12 +68,9 @@ public class MineCommands implements org.bukkit.event.Listener {
         throw new InvalidCommandArgumentsException();
     }
 
-    @Command(aliases = {"pos2", "p2"},
-            description = "command.pos2.description",
-            help = {"command.pos2.help.0"},
-            usage = "command.pos2.usage",
-            permissions = {"mineresetlite.mine.create", "mineresetlite.mine.redefine"},
-            min = 0, max = 1, onlyPlayers = true)
+    @Command(aliases = { "pos2", "p2" }, description = "command.pos2.description", help = {
+            "command.pos2.help.0" }, usage = "command.pos2.usage", permissions = { "mineresetlite.mine.create",
+                    "mineresetlite.mine.redefine" }, min = 0, max = 1, onlyPlayers = true)
     public void setPoint2(CommandSender sender, String[] args) throws InvalidCommandArgumentsException {
         Player player = (Player) sender;
         if (args.length == 0) {
@@ -103,12 +93,9 @@ public class MineCommands implements org.bukkit.event.Listener {
         throw new InvalidCommandArgumentsException();
     }
 
-    @Command(aliases = {"create", "save"},
-            description = "command.create.description",
-            help = {"command.create.help.0"},
-            usage = "command.create.usage",
-            permissions = {"mineresetlite.mine.create"},
-            min = 1, max = -1, onlyPlayers = true)
+    @Command(aliases = { "create", "save" }, description = "command.create.description", help = {
+            "command.create.help.0" }, usage = "command.create.usage", permissions = {
+                    "mineresetlite.mine.create" }, min = 1, max = -1, onlyPlayers = true)
     public void createMine(CommandSender sender, String[] args) {
 
         Player player = (Player) sender;
@@ -126,7 +113,7 @@ public class MineCommands implements org.bukkit.event.Listener {
                 player.sendMessage(phrase("emptySelection"));
                 return;
             }
-            selection = new Location[] {first, second};
+            selection = new Location[] { first, second };
         }
         if (!selection[0].getWorld().equals(selection[1].getWorld())) {
             player.sendMessage(phrase("crossWorldSelection"));
@@ -155,18 +142,16 @@ public class MineCommands implements org.bukkit.event.Listener {
             return;
         }
 
-        Mine newMine = new Mine(p1.getBlockX(), p1.getBlockY(), p1.getBlockZ(), p2.getBlockX(), p2.getBlockY(), p2.getBlockZ(), name, world);
+        Mine newMine = new Mine(p1.getBlockX(), p1.getBlockY(), p1.getBlockZ(), p2.getBlockX(), p2.getBlockY(),
+                p2.getBlockZ(), name, world);
         plugin.mines.add(newMine);
         player.sendMessage(phrase("mineCreated", newMine));
         plugin.buffSave();
     }
 
-    @Command(aliases = {"info", "i"},
-            description = "command.info.description",
-            help = {"command.info.help.0"},
-            usage = "command.info.usage",
-            permissions = {"mineresetlite.mine.info"},
-            min = 1, max = -1, onlyPlayers = false)
+    @Command(aliases = { "info", "i" }, description = "command.info.description", help = {
+            "command.info.help.0" }, usage = "command.info.usage", permissions = {
+                    "mineresetlite.mine.info" }, min = 1, max = -1, onlyPlayers = false)
     public void mineInfo(CommandSender sender, String[] args) {
         Mine[] mines = plugin.matchMines(StringTools.buildSpacedArgument(args));
         if (mines.length > 1) {
@@ -196,7 +181,8 @@ public class MineCommands implements org.bukkit.event.Listener {
         }
         sender.sendMessage(phrase("mineInfoSilence", mines[0].isSilent()));
         if (mines[0].getResetWarnings().size() > 0) {
-            sender.sendMessage(phrase("mineInfoWarningTimes", StringTools.buildList(mines[0].getResetWarnings(), "", ", ")));
+            sender.sendMessage(
+                    phrase("mineInfoWarningTimes", StringTools.buildList(mines[0].getResetWarnings(), "", ", ")));
         }
         if (mines[0].getSurface() != null) {
             sender.sendMessage(phrase("mineInfoSurface", mines[0].getSurface()));
@@ -206,12 +192,9 @@ public class MineCommands implements org.bukkit.event.Listener {
         }
     }
 
-    @Command(aliases = {"set", "add", "+"},
-            description = "command.set.description",
-            help = {"command.set.help.0"},
-            usage = "command.set.usage",
-            permissions = {"mineresetlite.mine.composition"},
-            min = 3, max = -1, onlyPlayers = false)
+    @Command(aliases = { "set", "add", "+" }, description = "command.set.description", help = {
+            "command.set.help.0" }, usage = "command.set.usage", permissions = {
+                    "mineresetlite.mine.composition" }, min = 3, max = -1, onlyPlayers = false)
     public void setComposition(CommandSender sender, String[] args) {
         Mine[] mines = plugin.matchMines(StringTools.buildSpacedArgument(args, 2));
         if (mines.length > 1) {
@@ -254,16 +237,14 @@ public class MineCommands implements org.bukkit.event.Listener {
             return;
         }
         mines[0].getComposition().put(parsedBlock, percentage);
-        sender.sendMessage(phrase("mineCompositionSet", mines[0], percentage * 100, parsedBlock, Math.max(0, 1 - total) * 100));
+        sender.sendMessage(
+                phrase("mineCompositionSet", mines[0], percentage * 100, parsedBlock, Math.max(0, 1 - total) * 100));
         plugin.buffSave();
     }
 
-    @Command(aliases = {"unset", "remove", "-"},
-            description = "command.unset.description",
-            help = {"command.unset.help.0"},
-            usage = "command.unset.usage",
-            permissions = {"mineresetlite.mine.composition"},
-            min = 2, max = -1, onlyPlayers = false)
+    @Command(aliases = { "unset", "remove", "-" }, description = "command.unset.description", help = {
+            "command.unset.help.0" }, usage = "command.unset.usage", permissions = {
+                    "mineresetlite.mine.composition" }, min = 2, max = -1, onlyPlayers = false)
     public void unsetComposition(CommandSender sender, String[] args) {
         Mine[] mines = plugin.matchMines(StringTools.buildSpacedArgument(args, 1));
         if (mines.length > 1) {
@@ -291,12 +272,9 @@ public class MineCommands implements org.bukkit.event.Listener {
         }
     }
 
-    @Command(aliases = {"reset", "r"},
-            description = "command.reset.description",
-            help = {"command.reset.help.0"},
-            usage = "command.reset.usage",
-            permissions = {"mineresetlite.mine.reset"},
-            min = 1, max = -1, onlyPlayers = false)
+    @Command(aliases = { "reset", "r" }, description = "command.reset.description", help = {
+            "command.reset.help.0" }, usage = "command.reset.usage", permissions = {
+                    "mineresetlite.mine.reset" }, min = 1, max = -1, onlyPlayers = false)
     public void resetMine(CommandSender sender, String[] args) {
         boolean silent = args[args.length - 1].equalsIgnoreCase("-s");
         Mine[] mines = plugin.matchMines(StringTools.buildSpacedArgument(args, silent ? 1 : 0));
@@ -313,12 +291,10 @@ public class MineCommands implements org.bukkit.event.Listener {
         }
     }
 
-    @Command(aliases = {"flag", "f"},
-            description = "command.flag.description",
-            help = {"command.flag.help.0", "command.flag.help.1", "command.flag.help.2", "command.flag.help.3", "command.flag.help.4", "command.flag.help.5"},
-            usage = "command.flag.usage",
-            permissions = {"mineresetlite.mine.flag"},
-            min = 3, max = -1, onlyPlayers = false)
+    @Command(aliases = { "flag", "f" }, description = "command.flag.description", help = { "command.flag.help.0",
+            "command.flag.help.1", "command.flag.help.2", "command.flag.help.3", "command.flag.help.4",
+            "command.flag.help.5" }, usage = "command.flag.usage", permissions = {
+                    "mineresetlite.mine.flag" }, min = 3, max = -1, onlyPlayers = false)
     public void flag(CommandSender sender, String[] args) {
         Mine[] mines = plugin.matchMines(StringTools.buildSpacedArgument(args, 2));
         if (mines.length > 1) {
@@ -359,7 +335,8 @@ public class MineCommands implements org.bukkit.event.Listener {
                         if (warning <= 0 || warning >= mines[0].getResetDelay()) {
                             throw new NumberFormatException();
                         }
-                        if (!warnings.contains(warning)) warnings.add(warning);
+                        if (!warnings.contains(warning))
+                            warnings.add(warning);
                     }
                 } catch (NumberFormatException ex) {
                     sender.sendMessage(phrase("badWarningList"));
@@ -399,7 +376,8 @@ public class MineCommands implements org.bukkit.event.Listener {
                 sender.sendMessage(phrase("fillModeEnabled"));
                 plugin.buffSave();
                 return;
-            } else if (value.equalsIgnoreCase("false") || value.equalsIgnoreCase("no") || value.equalsIgnoreCase("disabled")) {
+            } else if (value.equalsIgnoreCase("false") || value.equalsIgnoreCase("no")
+                    || value.equalsIgnoreCase("disabled")) {
                 mines[0].setFillMode(false);
                 sender.sendMessage(phrase("fillModeDisabled"));
                 plugin.buffSave();
@@ -407,13 +385,15 @@ public class MineCommands implements org.bukkit.event.Listener {
             }
             sender.sendMessage(phrase("invalidFillMode"));
             return;
-        } else if (setting.equalsIgnoreCase("isSilent") || setting.equalsIgnoreCase("silent") || setting.equalsIgnoreCase("silence")) {
+        } else if (setting.equalsIgnoreCase("isSilent") || setting.equalsIgnoreCase("silent")
+                || setting.equalsIgnoreCase("silence")) {
             if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("yes") || value.equalsIgnoreCase("enabled")) {
                 mines[0].setSilence(true);
                 sender.sendMessage(phrase("mineIsNowSilent", mines[0]));
                 plugin.buffSave();
                 return;
-            } else if (value.equalsIgnoreCase("false") || value.equalsIgnoreCase("no") || value.equalsIgnoreCase("disabled")) {
+            } else if (value.equalsIgnoreCase("false") || value.equalsIgnoreCase("no")
+                    || value.equalsIgnoreCase("disabled")) {
                 mines[0].setSilence(false);
                 sender.sendMessage(phrase("mineIsNoLongerSilent", mines[0]));
                 plugin.buffSave();
@@ -424,12 +404,10 @@ public class MineCommands implements org.bukkit.event.Listener {
         }
         sender.sendMessage(phrase("unknownFlag"));
     }
-    @Command(aliases = {"erase"},
-            description = "command.erase.description",
-            help = {"command.erase.help.0"},
-            usage = "command.erase.usage",
-            permissions = {"mineresetlite.mine.erase"},
-            min = 1, max = -1, onlyPlayers = false)
+
+    @Command(aliases = { "erase" }, description = "command.erase.description", help = {
+            "command.erase.help.0" }, usage = "command.erase.usage", permissions = {
+                    "mineresetlite.mine.erase" }, min = 1, max = -1, onlyPlayers = false)
     public void erase(CommandSender sender, String[] args) {
         String name = StringTools.buildSpacedArgument(args);
         for (Mine mine : plugin.mines) {
@@ -441,12 +419,9 @@ public class MineCommands implements org.bukkit.event.Listener {
         sender.sendMessage(phrase("noMinesMatched"));
     }
 
-    @Command(aliases = {"stagger"},
-            description = "command.stagger.description",
-            help = {"command.stagger.help.0"},
-            usage = "command.stagger.usage",
-            permissions = {"mineresetlite.mine.flag"},
-            min = 2, max = 2, onlyPlayers = false)
+    @Command(aliases = { "stagger" }, description = "command.stagger.description", help = {
+            "command.stagger.help.0" }, usage = "command.stagger.usage", permissions = {
+                    "mineresetlite.mine.flag" }, min = 2, max = 2, onlyPlayers = false)
     public void stagger(CommandSender sender, String[] args) {
         int spacing;
         int interval;
@@ -478,12 +453,9 @@ public class MineCommands implements org.bukkit.event.Listener {
         sender.sendMessage(phrase("minesStaggered", count, interval, spacing));
     }
 
-    @Command(aliases = {"reschedule"},
-            description = "command.reschedule.description",
-            help = {"command.reschedule.help.0"},
-            usage = "",
-            permissions = {"mineresetlite.mine.flag"},
-            min = 0, max = 0, onlyPlayers = false)
+    @Command(aliases = { "reschedule" }, description = "command.reschedule.description", help = {
+            "command.reschedule.help.0" }, usage = "", permissions = {
+                    "mineresetlite.mine.flag" }, min = 0, max = 0, onlyPlayers = false)
     public void reschedule(CommandSender sender, String[] args) {
         for (Mine mine : plugin.mines) {
             mine.setResetDelay(mine.getResetDelay());

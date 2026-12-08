@@ -11,7 +11,11 @@ import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitScheduler;
+
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 import java.io.File;
 import java.io.Reader;
@@ -30,10 +34,10 @@ public class MineResetLite extends JavaPlugin {
     private Logger logger;
     private CommandManager commandManager;
     private Plugin worldEdit = null;
-    private int saveTaskId = -1;
-    private int resetTaskId = -1;
-    private final java.util.Map<Mine, File> mineFiles = new java.util.HashMap<>();
-    private boolean loaded;
+    private ScheduledTask saveTask;
+    private ScheduledTask resetTask;
+    private final java.util.Map<Mine, File> mineFiles = new ConcurrentHashMap<>();
+    private volatile boolean loaded;
 
     static {
         ConfigurationSerialization.registerClass(Mine.class);
@@ -46,8 +50,10 @@ public class MineResetLite extends JavaPlugin {
     }
 
     public void onEnable() {
-        mines = new ArrayList<Mine>();
+        mines = new CopyOnWriteArrayList<Mine>();
         logger = getLogger();
+        Scheduling.init(this);
+
         if (!setupConfig()) {
             logger.severe("Since I couldn't setup config files properly, I guess this is goodbye. ");
             logger.severe("Plugin Loading Aborted!");
@@ -82,7 +88,8 @@ public class MineResetLite extends JavaPlugin {
         }
 
         File[] mineFiles = new File(getDataFolder(), "mines").listFiles(new IsMineFile());
-        if (mineFiles == null) throw new IllegalStateException("Cannot read mines directory");
+        if (mineFiles == null)
+            throw new IllegalStateException("Cannot read mines directory");
         for (File file : mineFiles) {
             logger.info("Loading mine from file '" + file.getName() + "'...");
             try {
@@ -101,14 +108,12 @@ public class MineResetLite extends JavaPlugin {
             }
         }
         loaded = true;
-        resetTaskId = getServer().getScheduler().scheduleSyncRepeatingTask(this, new Runnable() {
-            public void run() {
-                for (Mine mine : mines) {
-                    try {
-                        mine.cron();
-                    } catch (RuntimeException ex) {
-                        logger.log(java.util.logging.Level.SEVERE, "Reset failed for mine: " + mine.getName(), ex);
-                    }
+        resetTask = getServer().getGlobalRegionScheduler().runAtFixedRate(this, task -> {
+            for (Mine mine : mines) {
+                try {
+                    mine.cron();
+                } catch (RuntimeException ex) {
+                    logger.log(java.util.logging.Level.SEVERE, "Reset failed for mine: " + mine.getName(), ex);
                 }
             }
         }, 20L, 20L);
@@ -116,17 +121,23 @@ public class MineResetLite extends JavaPlugin {
     }
 
     public void onDisable() {
-        getServer().getScheduler().cancelTask(resetTaskId);
-        getServer().getScheduler().cancelTask(saveTaskId);
+        if (resetTask != null)
+            resetTask.cancel();
+        if (saveTask != null)
+            saveTask.cancel();
+        getServer().getGlobalRegionScheduler().cancelTasks(this);
+        getServer().getAsyncScheduler().cancelTasks(this);
         HandlerList.unregisterAll(this);
-        if (loaded) save();
+        if (loaded)
+            save();
         logger.info("MineResetLite disabled");
     }
 
     public Mine[] matchMines(String in) {
         List<Mine> matches = new ArrayList<Mine>();
         String query = in.toLowerCase(Locale.ROOT);
-        if (query.isBlank()) return new Mine[0];
+        if (query.isBlank())
+            return new Mine[0];
         for (Mine mine : mines) {
             if (mine.getName().equalsIgnoreCase(in)) {
                 return new Mine[] { mine };
@@ -138,20 +149,19 @@ public class MineResetLite extends JavaPlugin {
         return matches.toArray(new Mine[matches.size()]);
     }
 
-    public void buffSave() {
-        BukkitScheduler scheduler = getServer().getScheduler();
-        if (saveTaskId != -1) return;
+    public synchronized void buffSave() {
+        if (saveTask != null)
+            return;
 
-        final MineResetLite plugin = this;
-        saveTaskId = scheduler.scheduleSyncDelayedTask(this, new Runnable() {
-            public void run() {
-                saveTaskId = -1;
-                plugin.save();
+        saveTask = getServer().getAsyncScheduler().runDelayed(this, task -> {
+            synchronized (this) {
+                saveTask = null;
             }
-        }, 60 * 20L);
+            save();
+        }, 60L, TimeUnit.SECONDS);
     }
 
-    public void save() {
+    public synchronized void save() {
         for (Mine mine : mines) {
             File mineFile = getMineFile(mine);
             YamlConfiguration mineConf = new YamlConfiguration();
@@ -169,16 +179,17 @@ public class MineResetLite extends JavaPlugin {
             return false;
         }
         File candidate = new File(new File(getDataFolder(), "mines"), name.replace(" ", "") + ".mine.yml");
-        if (candidate.exists()) return false;
+        if (candidate.exists())
+            return false;
         return mines.stream().noneMatch(mine -> getMineFile(mine).getName().equalsIgnoreCase(candidate.getName()));
     }
 
     private File getMineFile(Mine mine) {
-        return mineFiles.computeIfAbsent(mine, key ->
-                new File(new File(getDataFolder(), "mines"), key.getName().replace(" ", "") + ".mine.yml"));
+        return mineFiles.computeIfAbsent(mine,
+                key -> new File(new File(getDataFolder(), "mines"), key.getName().replace(" ", "") + ".mine.yml"));
     }
 
-    public boolean eraseMine(Mine mine) {
+    public synchronized boolean eraseMine(Mine mine) {
         try {
             Files.deleteIfExists(getMineFile(mine).toPath());
         } catch (IOException ex) {
@@ -239,15 +250,21 @@ public class MineResetLite extends JavaPlugin {
 
     public static void broadcast(String message, Mine mine) {
         if (Config.getBroadcastNearbyOnly()) {
-            for (Player p : mine.getWorld().getPlayers()) {
-                if (mine.isInside(p.getLocation(), 2)) {
-                    p.sendMessage(message);
-                }
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (!mine.getWorld().equals(p.getWorld()))
+                    continue;
+                Scheduling.runForEntity(p, () -> {
+                    if (mine.isInside(p.getLocation(), 2)) {
+                        p.sendMessage(message);
+                    }
+                });
             }
             Bukkit.getLogger().info(message);
         } else if (Config.getBroadcastInWorldOnly()) {
-            for (Player p : mine.getWorld().getPlayers()) {
-                p.sendMessage(message);
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (mine.getWorld().equals(p.getWorld())) {
+                    p.sendMessage(message);
+                }
             }
             Bukkit.getLogger().info(message);
         } else {
@@ -255,4 +272,3 @@ public class MineResetLite extends JavaPlugin {
         }
     }
 }
-

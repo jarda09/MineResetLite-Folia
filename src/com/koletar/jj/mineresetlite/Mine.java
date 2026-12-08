@@ -28,7 +28,7 @@ public class Mine implements ConfigurationSerializable {
     private String name;
     private SerializableBlock surface;
     private boolean fillMode;
-    private long resetClockSeconds;
+    private volatile long resetClockSeconds;
     private boolean isSilent;
 
     public Mine(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, String name, World world) {
@@ -40,8 +40,8 @@ public class Mine implements ConfigurationSerializable {
         this.maxZ = maxZ;
         this.name = name;
         this.world = world;
-        composition = new HashMap<SerializableBlock, Double>();
-        resetWarnings = new LinkedList<Integer>();
+        composition = new java.util.concurrent.ConcurrentHashMap<SerializableBlock, Double>();
+        resetWarnings = new java.util.concurrent.CopyOnWriteArrayList<Integer>();
     }
 
     public Mine(Map<String, Object> me) {
@@ -62,14 +62,15 @@ public class Mine implements ConfigurationSerializable {
         }
         if (world == null) {
             Logger l = Bukkit.getLogger();
-            l.severe("[MineResetLite] Unable to find a world! Please include these logger lines along with the stack trace when reporting this bug!");
+            l.severe(
+                    "[MineResetLite] Unable to find a world! Please include these logger lines along with the stack trace when reporting this bug!");
             l.severe("[MineResetLite] Attempted to load world named: " + me.get("world"));
             l.severe("[MineResetLite] Worlds listed: " + StringTools.buildList(Bukkit.getWorlds(), "", ", "));
             throw new IllegalArgumentException("World was null!");
         }
         try {
             Map<String, Number> sComposition = (Map<String, Number>) me.get("composition");
-            composition = new HashMap<SerializableBlock, Double>();
+            composition = new java.util.concurrent.ConcurrentHashMap<SerializableBlock, Double>();
             for (Map.Entry<String, Number> entry : sComposition.entrySet()) {
                 double chance = entry.getValue().doubleValue();
                 if (!Double.isFinite(chance) || chance <= 0 || chance > 1) {
@@ -78,19 +79,23 @@ public class Mine implements ConfigurationSerializable {
                 composition.merge(new SerializableBlock(entry.getKey()), chance, Double::sum);
             }
         } catch (RuntimeException t) {
-            throw new IllegalArgumentException("Error deserializing composition; migrate legacy IDs to modern material names", t);
+            throw new IllegalArgumentException(
+                    "Error deserializing composition; migrate legacy IDs to modern material names", t);
         }
-        if (getCompositionTotal() > 1 + 1e-12) throw new IllegalArgumentException("Composition exceeds 100%");
+        if (getCompositionTotal() > 1 + 1e-12)
+            throw new IllegalArgumentException("Composition exceeds 100%");
         name = (String) me.get("name");
-        if (name == null || name.isBlank()) throw new IllegalArgumentException("Missing mine name");
+        if (name == null || name.isBlank())
+            throw new IllegalArgumentException("Missing mine name");
         if (minX > maxX || minY > maxY || minZ > maxZ
                 || minY < world.getMinHeight() || maxY >= world.getMaxHeight() - 2) {
             throw new IllegalArgumentException("Invalid mine bounds");
         }
         resetDelay = (Integer) me.get("resetDelay");
-        if (resetDelay < 0) throw new IllegalArgumentException("Negative reset interval");
+        if (resetDelay < 0)
+            throw new IllegalArgumentException("Negative reset interval");
         List<?> warnings = (List<?>) me.get("resetWarnings");
-        resetWarnings = new LinkedList<Integer>();
+        resetWarnings = new java.util.concurrent.CopyOnWriteArrayList<Integer>();
         for (Object warning : warnings) {
             try {
                 int minutes = Integer.parseInt(warning.toString());
@@ -166,14 +171,15 @@ public class Mine implements ConfigurationSerializable {
     }
 
     public void setResetDelay(int minutes) {
-        if (minutes < 0) throw new IllegalArgumentException("Negative reset interval");
+        if (minutes < 0)
+            throw new IllegalArgumentException("Negative reset interval");
         resetDelay = minutes;
         resetWarnings.removeIf(warning -> warning >= minutes);
         resetClockSeconds = minutes * 60L;
     }
 
     public void setResetWarnings(List<Integer> warnings) {
-        resetWarnings = new ArrayList<Integer>(warnings);
+        resetWarnings = new java.util.concurrent.CopyOnWriteArrayList<Integer>(warnings);
     }
 
     public List<Integer> getResetWarnings() {
@@ -241,9 +247,9 @@ public class Mine implements ConfigurationSerializable {
 
     public boolean isInside(Location l, int blocksAbove) {
         return l.getWorld().equals(world)
-            && (l.getBlockX() >= minX && l.getBlockX() <= maxX)
-            && (l.getBlockY() >= minY && l.getBlockY() <= maxY + blocksAbove)
-            && (l.getBlockZ() >= minZ && l.getBlockZ() <= maxZ);
+                && (l.getBlockX() >= minX && l.getBlockX() <= maxX)
+                && (l.getBlockY() >= minY && l.getBlockY() <= maxY + blocksAbove)
+                && (l.getBlockZ() >= minZ && l.getBlockZ() <= maxZ);
     }
 
     public void reset() {
@@ -259,37 +265,56 @@ public class Mine implements ConfigurationSerializable {
         }
         List<CompositionEntry> probabilityMap = singleBlock == null ? mapComposition(composition) : null;
 
-        for (Player p : world.getPlayers()) {
-            Location l = p.getLocation();
-            if (isInside(l)) {
-                l.setY(maxY + 1D);
-                p.teleport(l);
-            }
+        final World world = this.world;
+        final int minX = this.minX, minY = this.minY, minZ = this.minZ;
+        final int maxX = this.maxX, maxY = this.maxY, maxZ = this.maxZ;
+        final SerializableBlock surface = this.surface;
+        final boolean fillMode = this.fillMode;
+        final SerializableBlock single = singleBlock;
+
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (!world.equals(p.getWorld()))
+                continue;
+            Scheduling.runForEntity(p, () -> {
+                Location l = p.getLocation();
+                if (isInside(l)) {
+                    l.setY(maxY + 1D);
+                    Scheduling.teleport(p, l);
+                }
+            });
         }
 
-        Random rand = singleBlock == null ? java.util.concurrent.ThreadLocalRandom.current() : null;
-        for (int x = minX; x <= maxX; ++x) {
-            for (int z = minZ; z <= maxZ; ++z) {
-                for (int y = minY; y <= maxY; ++y) {
-                    org.bukkit.block.Block block = world.getBlockAt(x, y, z);
-                    if (!fillMode || block.getType().isAir()) {
-                        if (y == maxY && surface != null) {
-                            surface.apply(block);
-                            continue;
-                        }
-                        if (singleBlock != null) {
-                            singleBlock.apply(block);
-                            continue;
-                        }
-                        double r = rand.nextDouble();
-                        for (CompositionEntry ce : probabilityMap) {
-                            if (r < ce.getChance()) {
-                                ce.getBlock().apply(block);
-                                break;
+        for (int cx = minX >> 4; cx <= maxX >> 4; ++cx) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; ++cz) {
+                final int fromX = Math.max(minX, cx << 4), toX = Math.min(maxX, (cx << 4) + 15);
+                final int fromZ = Math.max(minZ, cz << 4), toZ = Math.min(maxZ, (cz << 4) + 15);
+                Scheduling.runAtChunk(world, cx, cz, () -> {
+                    Random rand = single == null ? java.util.concurrent.ThreadLocalRandom.current() : null;
+                    for (int x = fromX; x <= toX; ++x) {
+                        for (int z = fromZ; z <= toZ; ++z) {
+                            for (int y = minY; y <= maxY; ++y) {
+                                org.bukkit.block.Block block = world.getBlockAt(x, y, z);
+                                if (!fillMode || block.getType().isAir()) {
+                                    if (y == maxY && surface != null) {
+                                        surface.apply(block);
+                                        continue;
+                                    }
+                                    if (single != null) {
+                                        single.apply(block);
+                                        continue;
+                                    }
+                                    double r = rand.nextDouble();
+                                    for (CompositionEntry ce : probabilityMap) {
+                                        if (r < ce.getChance()) {
+                                            ce.getBlock().apply(block);
+                                            break;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
+                });
             }
         }
     }
@@ -347,7 +372,7 @@ public class Mine implements ConfigurationSerializable {
             max = 1;
         }
         double i = 0;
-        for (Map.Entry<SerializableBlock, Double> entry : composition.entrySet())  {
+        for (Map.Entry<SerializableBlock, Double> entry : composition.entrySet()) {
             double v = entry.getValue() / max;
             i += v;
             probabilityMap.add(new CompositionEntry(entry.getKey(), i));
