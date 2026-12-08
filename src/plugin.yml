@@ -10,3 +10,7 @@ commands:
   mineresetlite:
     aliases: [mrl, mr, mine, minereset]
     description: Manage mines.
+permissions:
+  mineresetlite.sign:
+    description: Create signs with %mrl_<mine>_time%.
+    default: op

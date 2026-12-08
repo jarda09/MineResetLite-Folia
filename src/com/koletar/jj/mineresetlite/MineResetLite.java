@@ -38,6 +38,7 @@ public class MineResetLite extends JavaPlugin {
     private ScheduledTask resetTask;
     private final java.util.Map<Mine, File> mineFiles = new ConcurrentHashMap<>();
     private volatile boolean loaded;
+    private MineSigns signs;
 
     static {
         ConfigurationSerialization.registerClass(Mine.class);
@@ -108,6 +109,10 @@ public class MineResetLite extends JavaPlugin {
             }
         }
         loaded = true;
+        signs = new MineSigns(this);
+        signs.load();
+        getServer().getPluginManager().registerEvents(signs, this);
+        signs.start();
         resetTask = getServer().getGlobalRegionScheduler().runAtFixedRate(this, task -> {
             for (Mine mine : mines) {
                 try {
@@ -121,6 +126,8 @@ public class MineResetLite extends JavaPlugin {
     }
 
     public void onDisable() {
+        if (signs != null)
+            signs.save();
         if (resetTask != null)
             resetTask.cancel();
         if (saveTask != null)
